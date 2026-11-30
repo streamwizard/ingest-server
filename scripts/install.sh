@@ -250,9 +250,11 @@ RMEM_MAX=$(sysctl -n net.core.rmem_max)
 [ "$RMEM_MAX" -ge 8388608 ] || RMEM_MAX=8388608
 log "Setting net.core.rmem_max=$RMEM_MAX in $SYSCTL_DROPIN..."
 echo "net.core.rmem_max = $RMEM_MAX" > "$SYSCTL_DROPIN"
-sysctl --system >/dev/null
+# Only this file: `sysctl --system` would fail on unrelated bad keys and reset
+# runtime values such as Docker's ip_forward.
+sysctl -q -p "$SYSCTL_DROPIN"
 [ "$(sysctl -n net.core.rmem_max)" -ge 8388608 ] \
-  || die "net.core.rmem_max is $(sysctl -n net.core.rmem_max) after sysctl --system; a later file in /etc/sysctl.d/ overrides $SYSCTL_DROPIN."
+  || die "net.core.rmem_max is still $(sysctl -n net.core.rmem_max): the kernel refused it (container VPS?). A later sysctl file (/etc/sysctl.conf, 99-*.conf) could also lower it at boot."
 
 detect_primary_nic
 prompt_static_ip
