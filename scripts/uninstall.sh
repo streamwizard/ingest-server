@@ -164,6 +164,9 @@ fi
 log "Removing $REPO_DIR..."
 rm -rf "$REPO_DIR"
 
+# The running net.core.rmem_max keeps its value until the next reboot.
+rm -f /etc/sysctl.d/90-streamwizard-udp.conf
+
 if [ "$KEEP_USER" != "true" ]; then
   if id "$SERVICE_USER" >/dev/null 2>&1; then
     log "Removing service account '$SERVICE_USER'..."

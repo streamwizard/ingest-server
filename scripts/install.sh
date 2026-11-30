@@ -95,6 +95,7 @@ SERVICE_USER="ingest"
 DO_START="false"
 NETPLAN_FILE="/etc/netplan/99-streamwizard-static.yaml"
 CLOUD_INIT_NET_OFF="/etc/cloud/cloud.cfg.d/99-streamwizard-disable-network-config.cfg"
+SYSCTL_DROPIN="/etc/sysctl.d/90-streamwizard-udp.conf"
 
 # Node installs don't clone the repo -- they just need docker-compose.yml and
 # .env.example, fetched straight from GitHub at the given ref. This keeps a
@@ -241,6 +242,19 @@ command -v ufw >/dev/null || apt-get install -y --no-install-recommends ufw >/de
 # The claim body, the claim-response parsing, and the .env writer below are
 # all python3; Ubuntu Server ships it but some minimal cloud images don't.
 command -v python3 >/dev/null || apt-get install -y --no-install-recommends python3 >/dev/null
+
+# The Rust ingest asks for an 8 MiB UDP receive buffer (SWL_UDP_RCVBUF_MIB) and
+# libsrt sizes its input buffers too; Linux caps both at net.core.rmem_max, a
+# host-wide setting no container can raise. Persist it, never lowering a bigger value.
+RMEM_MAX=$(sysctl -n net.core.rmem_max)
+[ "$RMEM_MAX" -ge 8388608 ] || RMEM_MAX=8388608
+log "Setting net.core.rmem_max=$RMEM_MAX in $SYSCTL_DROPIN..."
+echo "net.core.rmem_max = $RMEM_MAX" > "$SYSCTL_DROPIN"
+# Only this file: `sysctl --system` would fail on unrelated bad keys and reset
+# runtime values such as Docker's ip_forward.
+sysctl -q -p "$SYSCTL_DROPIN"
+[ "$(sysctl -n net.core.rmem_max)" -ge 8388608 ] \
+  || die "net.core.rmem_max is still $(sysctl -n net.core.rmem_max): the kernel refused it (container VPS?). A later sysctl file (/etc/sysctl.conf, 99-*.conf) could also lower it at boot."
 
 detect_primary_nic
 prompt_static_ip
